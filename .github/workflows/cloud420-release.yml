@@ -1,0 +1,67 @@
+name: Cloud420 signed release candidate
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  release-candidate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+          log-accepted-android-sdk-licenses: false
+      - run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+      - name: Configure owner-controlled signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.CLOUD420_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.CLOUD420_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.CLOUD420_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.CLOUD420_KEY_PASSWORD }}
+        run: |
+          python3 - <<'PY'
+          import os, base64, pathlib
+          names = ['KEYSTORE_B64','STORE_PASSWORD','KEY_ALIAS','KEY_PASSWORD']
+          if not all(os.getenv(n) for n in names):
+              raise SystemExit('Missing release signing secrets; configure the owner-controlled keystore first.')
+          key = pathlib.Path(os.environ['RUNNER_TEMP']) / 'cloud420-release.jks'
+          key.write_bytes(base64.b64decode(os.environ['KEYSTORE_B64'], validate=True))
+          key.chmod(0o600)
+          def prop(s):
+              # Java Properties accepts unicode escapes for each UTF-16 code unit.
+              b = s.encode('utf-16-be')
+              return ''.join(chr(92)+'u'+b[i:i+2].hex() for i in range(0,len(b),2))
+          values = {'storeFile': str(key), 'storePassword': os.environ['STORE_PASSWORD'], 'keyAlias': os.environ['KEY_ALIAS'], 'keyPassword': os.environ['KEY_PASSWORD']}
+          p = pathlib.Path('keystore.properties')
+          p.write_text(''.join(k+'='+prop(v)+chr(10) for k,v in values.items()),encoding='ascii')
+          p.chmod(0o600)
+          PY
+      - name: Test and build signed APK
+        run: bash ./gradlew --no-daemon :core:test :app:testDebugUnitTest :app:assembleRelease
+      - name: Verify release package and signature
+        run: |
+          SDK="$ANDROID_HOME/build-tools/36.0.0"
+          APK="app/build/outputs/apk/release/app-release.apk"
+          "$SDK/apksigner" verify --verbose --print-certs "$APK"
+          "$SDK/aapt" dump badging "$APK" > apk-info.txt
+          grep -F "package: name='com.cloud420.player'" apk-info.txt
+          if grep -F 'application-debuggable' apk-info.txt; then exit 1; fi
+          cp "$APK" Cloud420-Release-Candidate.apk
+          sha256sum Cloud420-Release-Candidate.apk > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Cloud420-signed-release-candidate
+          path: |
+            Cloud420-Release-Candidate.apk
+            SHA256SUMS.txt
+            apk-info.txt
+          if-no-files-found: error
+      - name: Remove signing files
+        if: always()
+        run: rm -f keystore.properties "$RUNNER_TEMP/cloud420-release.jks"
