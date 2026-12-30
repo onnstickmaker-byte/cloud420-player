@@ -16,19 +16,19 @@ android {
     // (com.amitdevstudio.couchwave, kept from its first name, Couchwave TV), targeting Android 16 as new Play apps must.
     val play = project.hasProperty("play")
     defaultConfig {
-        applicationId = if (play) "com.amitdevstudio.couchwave" else "app.tiviate"
+        applicationId = if (play) "com.amitdevstudio.couchwave" else "com.cloud420.player"
         minSdk = 24
         targetSdk = if (play) 36 else 35
         versionCode = 85
         // One name and one version for both builds since 1.6.0 (Tiviate became TVphile; the package names stay).
         versionName = "1.6.2"
-        resValue("string", "app_name", "TVphile")
+        resValue("string", "app_name", if (play) "TVphile" else "Cloud420 QA")
         testInstrumentationRunner = "app.tiviate.TiviateTestRunner"
         // Each instrumented test runs in a fresh process with cleared app data.
         testInstrumentationRunnerArguments["clearPackageData"] = "true"
         // F-Droid builds (-Pfdroid) leave updates to F-Droid: no GitHub check and no install permission.
         // Google Play builds leave them to Play, and also go without donation links and starting with the TV.
-        buildConfigField("boolean", "SELF_UPDATE", (!project.hasProperty("fdroid") && !play).toString())
+        buildConfigField("boolean", "SELF_UPDATE", "false")
         buildConfigField("boolean", "PLAY", play.toString())
     }
     if (project.hasProperty("fdroid")) sourceSets["release"].manifest.srcFile("src/fdroid/AndroidManifest.xml")
