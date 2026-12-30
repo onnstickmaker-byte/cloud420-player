@@ -4,9 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** imd-tv idea (0.7.4): Choose countries reads the country a group's name starts with. */
 class GroupCountryTest {
-
     @Test
     fun theUsualWaysOfWritingIt() {
         assertEquals("UK", GroupCountry.of("UK | SPORTS"))
@@ -17,7 +15,6 @@ class GroupCountryTest {
         assertEquals("PL", GroupCountry.of("(PL) Sport"))
     }
 
-    /** Norway's groups and styled letters were left out, so they stayed whatever countries were chosen. */
     @Test
     fun norwayAndStyledLetters() {
         assertEquals("NO", GroupCountry.of("NO| NORWAY ᵛᴵᴾ"))
@@ -33,5 +30,15 @@ class GroupCountryTest {
         assertNull(GroupCountry.of("4K Movies"))
         assertNull(GroupCountry.of("VIP | Events"))
         assertNull(GroupCountry.of("HD"))
+    }
+
+    @Test
+    fun unitedStatesAliasesShareOneChoice() {
+        assertEquals("USA", GroupCountry.of("US | Live TV"))
+        assertEquals("USA", GroupCountry.of("[USA] Movies"))
+        assertEquals("USA", GroupCountry.of("United States - Series"))
+        assertEquals("USA", GroupCountry.of("United States of America: News"))
+        assertNull(GroupCountry.of("United Statesman"))
+        assertEquals("CA", GroupCountry.of("CA | Sports"))
     }
 }
