@@ -1,0 +1,54 @@
+name: Cloud420 account API tests
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['cloud420_server/**', '.github/workflows/cloud420-account-test.yml']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install 'Flask>=3.1,<4'
+      - name: Test login, accounts, session limit and suspension
+        run: |
+          python - <<'PY'
+          import os, tempfile, secrets, sys
+          from werkzeug.security import generate_password_hash
+          with tempfile.TemporaryDirectory() as temp:
+              os.environ.update(CLOUD420_SECRET=secrets.token_hex(32), CLOUD420_ADMIN_HASH=generate_password_hash('qa-owner-password'), CLOUD420_DB=temp+'/test.db')
+              sys.path.insert(0,'cloud420_server')
+              from app import app, database, now
+              c=app.test_client()
+              assert c.get('/health').status_code==200
+              assert c.post('/admin/create',data={}).status_code==401
+              c.get('/')
+              with c.session_transaction() as s: csrf=s['csrf']
+              assert c.post('/admin/login',data={'csrf':csrf,'password':'qa-owner-password'}).status_code==302
+              with c.session_transaction() as s: csrf=s['csrf']
+              account={'csrf':csrf,'username':'tester','password':'qa-customer-password','feed':'https://example.org/authorized-test.m3u','days':30,'max_devices':1}
+              assert c.post('/admin/create',data=account).status_code==302
+              assert b'tester' in c.get('/').data
+              creds={'username':'tester','password':'qa-customer-password','device_id':'a'*32}
+              assert c.post('/api/login',json={**creds,'password':'wrong'}).status_code==401
+              result=c.post('/api/login',json=creds)
+              assert result.status_code==200, result.data
+              token=result.json['session_token']
+              auth={'Authorization':'Bearer '+token}
+              assert result.json['playlist_url']==account['feed']
+              assert c.post('/api/login',json={**creds,'device_id':'b'*32}).status_code==409
+              assert c.post('/api/heartbeat',headers=auth).status_code==200
+              assert c.post('/admin/change',data={'csrf':csrf,'username':'tester','action':'suspend'}).status_code==302
+              assert c.post('/api/heartbeat',headers=auth).status_code==401
+              assert c.post('/api/login',json=creds).status_code==403
+              assert c.post('/admin/change',data={'csrf':csrf,'username':'tester','action':'activate'}).status_code==302
+              with database() as db: db.execute('UPDATE accounts SET expires=? WHERE username=?',(now()-1,'tester'))
+              assert c.post('/api/login',json=creds).status_code==403
+              print('PASS: account creation, authentication, device limit, heartbeat, suspension and expiry')
+          PY
